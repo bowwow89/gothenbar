@@ -124,6 +124,7 @@ button.big{width:100%;min-height:48px;font-weight:800;margin:6px 0 2px}
 .routebar .play-btn+.play-btn{font-weight:600}
 .howto{margin:2px 0 6px}
 .playing .legs{opacity:.18}
+#speed{min-height:36px;padding:0 6px;background:#fffdfa;color:#1f4d45;border:1px solid #cfc9ba;border-radius:8px;font:700 15px system-ui;cursor:pointer}
 </style></head><body>
 <header class="top"><h1 id="title"></h1><a id="official" href="https://platinumaps.jp/d/premiumoutlets-gotemba" target="_blank" rel="noopener"></a><button id="lang" data-act="lang"></button></header>
 <nav id="zones" class="zones"></nav>
@@ -303,7 +304,7 @@ function buildCourse(){
  // 항목마다 직전 항목에서 걷는 시간
  let j=0,last=0;for(const it of items){if(!it.id)continue;while(j<r.stops.length&&r.stops[j]!==it.id)j++;if(j>=r.stops.length)break;const c=r.cum[r.at[j]];it.walk=Math.max(1,Math.round((c-last)/MPM));last=c}
 }
-function setCourse(){playStop();buildCourse();render()}
+function setCourse(){pair=[];playStop();buildCourse();render()}
 
 // ───────── 뷰포트 ─────────
 function bbox(ids,pad=22){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const id of ids){const s=SHOP.get(id);if(!s)continue;x0=Math.min(x0,s.x);y0=Math.min(y0,s.y);x1=Math.max(x1,s.x);y1=Math.max(y1,s.y)}return [x0-pad,y0-pad,x1-x0+2*pad,y1-y0+2*pad]}
@@ -328,8 +329,27 @@ for(const [kind,name,,pts] of GEO.ws){if(kind!=='b'&&kind!=='p')continue;const p
 for(const [kind,,br,pts] of WALK){const d=pts2d(pts);
  BASE+=kind==='steps'?`<path d="${d}" fill="none" stroke="#fffdf6" stroke-width="6" stroke-dasharray="1.4 1.1"/>`
  :`<path d="${d}" fill="none" stroke="#cbc1ab" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${br?'#f5e6c8':'#fffdf6'}" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>`}
+let pair=[];
+function fitPair(){
+ const pts=S.route.path.map(id=>N.get(id)),xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+ const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+ const {width,height}=$('map').getBoundingClientRect();
+ const unit=Math.max((right-left)/Math.max(1,width-78),(bottom-top)/Math.max(1,height-130),110/width);
+ S.vb=[(left+right-width*unit)/2,(top+bottom-height*unit)/2,width*unit,height*unit];
+}
+function choose(id,focus){
+ playStop();
+ if(pair.length===2){pair=[];buildCourse()}
+ if(!N.has(id)){select(id,focus);playStatus(T('위치만 표시','位置のみ'));return}
+ if(!pair.length||pair[0]===id){pair=[id];select(id,focus);return}
+ const route=makeRoute([pair[0],id]);
+ if(!route){playStatus(T('연결된 보행로 없음','経路なし'));return}
+ pair.push(id);S.route=route;S.view=-1;S.sel='';fitPair();playStart()
+}
 function legsSVG(){
- const L=S.course.legs;if(!L.length)return '';const sel=S.sel&&S.course.set.has(S.sel)?S.sel:'';let under='',over='';
+ if(pair.length===1)return '';
+
+ const L=pair.length===2?[{ids:S.route.path,from:pair[0],to:pair[1]}]:S.course.legs;if(!L.length)return '';const sel=S.sel&&S.course.set.has(S.sel)?S.sel:'';let under='',over='';
  L.forEach((g,i)=>{const t=L.length>1?i/(L.length-1):0,focus=sel&&(g.to===sel||g.from===sel),dim=sel&&!focus,d=pathD(g.ids);
   under+=`<path d="${d}" fill="none" stroke="#fff" stroke-width="${focus?11:8}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" opacity="${dim?.5:1}"/>`;
   over+=`<path d="${d}" fill="none" stroke="${ramp(t)}" stroke-width="${focus?7:4.5}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" opacity="${dim?.3:1}"/>`});
@@ -346,8 +366,8 @@ function drawOverlay(){
  const room=(x,y,w,h)=>{const r=[x,y,x+w,y+h];for(const b of boxes)if(r[0]<b[2]&&r[2]>b[0]&&r[1]<b[3]&&r[3]>b[1])return false;boxes.push(r);return true};
  const txt=(x,y,str,px,w,fill,anchor='middle')=>`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${(px*u).toFixed(2)}" font-weight="${w}" fill="${fill}" text-anchor="${anchor}" stroke="#f8f5ec" stroke-width="${(3*u).toFixed(2)}" paint-order="stroke">${esc(str)}</text>`;
  // 번호 핀
- let pins='';
- for(const [id,l] of S.course.num){const sh=SHOP.get(id);if(!sh)continue;const shop=/^\d+$/.test(l),r=(shop?10:11)*u;
+ let pins='';const marks=pair.length?new Map(pair.map((id,i)=>[id,i?'B':'A'])):S.course.num;
+ for(const [id,l] of marks){const sh=SHOP.get(id);if(!sh)continue;const shop=/^\d+$/.test(l),r=(shop?10:11)*u;
   boxes.push([sh.x-r,sh.y-r,sh.x+r,sh.y+r]);
   pins+=`<circle cx="${sh.x}" cy="${sh.y}" r="${r}" fill="${shop?'#ad432b':'#1f4d45'}" stroke="#fff" stroke-width="${2.2*u}"/>`+txt(sh.x,sh.y+4*u,l,shop?11:11,800,'#fff').replace(/ stroke="#f8f5ec"[^>]*paint-order="stroke"/,'')}
  // 선택 말풍선
@@ -363,10 +383,10 @@ function drawOverlay(){
   if(room(x-w/2,y-9*u,w,12*u))s+=txt(x,y,label,10.5,700,br?'#8a5a1c':'#5d6a63')}
  // 매장 점과 이름
  const cand=[];
- for(const [id,sh] of SHOP){if(S.course.num.has(id))continue;const d=itemMap.get(id);
+ for(const [id,sh] of SHOP){if(marks.has(id))continue;const d=itemMap.get(id);
   s+=`<circle cx="${sh.x}" cy="${sh.y}" r="${(d?3.8:2.6)*u}" fill="${sh.fac?'#1f4d45':d?(d[1]===1?'#ad432b':d[1]===2?'#cf8e7b':'#6b7d5f'):'#958e80'}" stroke="#fff" stroke-width="${u}"/>`;
   cand.push([d?1:2,id,sh])}
- for(const [id] of S.course.num)if(SHOP.has(id))cand.push([0,id,SHOP.get(id)]);
+ for(const [id] of marks)if(SHOP.has(id))cand.push([0,id,SHOP.get(id)]);
  cand.sort((a,b)=>a[0]-b[0]);
  for(const [rank,id,sh] of cand){if((rank===2&&S.vb[2]>90)||id===S.sel)continue;
   const label=clip(nameOf(id),rank?14:18),px=rank===0?12:rank===1?11:10,w=tw(label,px)*u,h=px*1.25*u,off=(rank===0?13:6)*u;
@@ -380,10 +400,22 @@ function drawOverlay(){
 let PL=null;          // {d: 지금까지 그린 거리(m), playing, stopReq, done}
 const SPEED=40;       // 화면에서 선이 늘어나는 속도 (m/초)
 function playStatus(t){$('zsub').textContent=t}
-function stopMarks(){const r=S.route,out=[];if(!r)return out;let j=0;
+function stopMarks(){const r=S.route,out=[];if(pair.length===2)return [{id:pair[0],d:0},{id:pair[1],d:r.cum.at(-1)}];if(!r)return out;let j=0;
  for(const id of S.course.order){while(j<r.stops.length&&r.stops[j]!==id)j++;if(j>=r.stops.length)break;out.push({id,d:r.cum[r.at[j]]})}return out}
+let playbackRate=1;
 function playUI(){
- const b=PL?(PL.done?T('↺ 처음부터 다시','↺ 最初から'):PL.playing?(PL.stopReq?T('⏳ 다음 번호에서 멈춰요','⏳ 次の番号で止まります'):T('⏸ 멈춤','⏸ 一時停止')):T('▶ 계속','▶ 続ける')):T('▶ 시작','▶ スタート');
+ const playButton=$('routebar').querySelector('[data-act="play"]');
+ if(playButton&&!$('speed')){
+  const speed=document.createElement('select');
+  speed.id='speed';
+  speed.setAttribute('aria-label',T('재생 속도','再生速度'));
+  for(const rate of [0.5,0.75,1,1.5,2,3,4]){
+   speed.add(new Option(rate+'×',String(rate),false,rate===playbackRate));
+  }
+  speed.onchange=()=>{playbackRate=Number(speed.value)};
+  playButton.after(speed);
+ }
+ const b=!PL?T('▶ 재생','▶ 再生'):PL.done?T('↺ 다시 재생','↺ もう一度'):PL.playing?T('Ⅱ 일시정지','Ⅱ 一時停止'):T('▶ 계속','▶ 再開');
  for(const el of document.querySelectorAll('[data-act="play"]'))el.textContent=b;
  for(const el of document.querySelectorAll('[data-act="playreset"]'))el.hidden=!PL||PL.done;
 }
@@ -397,29 +429,36 @@ function playApply(){
  svg.querySelector('#run-u').setAttribute('d',dd);svg.querySelector('#run-r').setAttribute('d',dd);
  let dot=svg.querySelector('#trav');if(!dot){dot=document.createElementNS(svg.namespaceURI,'circle');dot.id='trav';dot.setAttribute('fill','#ad432b');dot.setAttribute('stroke','#fff');svg.append(dot)}
  dot.setAttribute('cx',pt.x);dot.setAttribute('cy',pt.y);dot.setAttribute('r',7/k);dot.setAttribute('stroke-width',2.5/k);
- if(PL.playing){S.vb[0]=pt.x-S.vb[2]/2;S.vb[1]=pt.y-S.vb[3]/2;svg.setAttribute('viewBox',S.vb.join(' '))}
+ if(PL.playing&&PL.follow){S.vb[0]=pt.x-S.vb[2]/2;S.vb[1]=pt.y-S.vb[3]/2;svg.setAttribute('viewBox',S.vb.join(' '))}
+ const pct=Math.min(100,Math.floor(PL.d/r.cum.at(-1)*100));
+ $('routebar').style.setProperty('--progress',pct+'%');
+ $('zname').textContent=pct+'%';
  const next=stopMarks().find(m=>m.d>PL.d+0.5),here=stopMarks().filter(m=>m.d<=PL.d+0.5).at(-1);
  const e=E.get(r.path[i])?.find(x=>x.to===r.path[i+1]);
  const lab=id=>{const n=S.course.num.get(id);return (n&&/^\d+$/.test(n)?n+'. ':'')+nameOf(id)};
- playStatus(PL.done?'✓ '+T('도착','到着'):!PL.playing&&here?'⏸ '+lab(here.id):e?.bridge?'↷ '+T(bname(e.bridge)+' 건너는 중',bname(e.bridge)+'を渡っています'):'▶ → '+(next?lab(next.id):''));
+ playStatus(PL.done?'✓ '+T('도착','到着'):!PL.playing?T('일시정지','一時停止')+' → '+(next?lab(next.id):''):e?.bridge?'↷ '+T(bname(e.bridge)+' 건너는 중',bname(e.bridge)+'を渡っています'):'▶ → '+(next?lab(next.id):''));
 }
 function playLoop(now){
  if(!PL||!PL.playing)return;const r=S.route,total=r.cum.at(-1),dt=Math.min(.1,(now-(PL.last||now))/1000);PL.last=now;
- let d=PL.d+SPEED*dt;
- if(PL.stopReq){const m=stopMarks().find(x=>x.d>PL.d);if(m&&d>=m.d){PL.d=m.d;PL.playing=false;PL.stopReq=false;PL.last=0;S.sel=m.id;render();return}}
- if(d>=total){PL.d=total;PL.playing=false;PL.done=true;S.sel=r.stops.at(-1);render();return}
+ let d=PL.d+(pair.length?total/Math.max(2.3,Math.min(9,total/90)):SPEED)*dt*playbackRate;
+ if(d>=total){PL.d=total;PL.playing=false;PL.done=true;if(pair.length)fitPair();else{S.view=-1;S.vb=viewVB(-1)}S.sel=r.stops.at(-1);render();return}
  PL.d=d;playApply();PL.raf=requestAnimationFrame(playLoop);
 }
 function playStart(){
  if(!S.route)return;
- if(!PL||PL.done){PL={d:0,playing:false,stopReq:false,done:false};S.sel=''}
- if(PL.playing){PL.stopReq=!PL.stopReq;playUI();playApply();return}   // 재생 중: 다음 번호에서 멈춤(다시 누르면 취소)
- if(matchMedia('(prefers-reduced-motion: reduce)').matches){PL.d=S.route.cum.at(-1);PL.done=true;render();return}
- const W=Math.min(S.vb[2],230),H=W*S.vb[3]/S.vb[2];S.vb=[S.vb[0],S.vb[1],W,H];
+ if(!PL||PL.done){PL={d:0,playing:false,done:false};S.sel=''}
+ if(PL.playing){playPause();return}
+ if(!PL.d){
+  S.view=-1;
+  if(pair.length)fitPair();
+  else S.vb=viewVB(-1);
+ }
+ PL.follow=!pair.length&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(PL.follow&&!PL.d&&S.vb[2]>365){const ratio=365/S.vb[2];S.vb[2]*=ratio;S.vb[3]*=ratio}
  PL.playing=true;PL.last=0;S.sel='';render();PL.raf=requestAnimationFrame(playLoop);
 }
-function playPause(){if(PL&&PL.playing){cancelAnimationFrame(PL.raf);PL.playing=false;PL.stopReq=false;PL.last=0;playUI();playApply()}}
-function playStop(){if(!PL)return;cancelAnimationFrame(PL.raf);PL=null;const svg=$('map');svg.classList.remove('playing');svg.querySelector('#trav')?.remove();for(const id of ['run-u','run-r'])svg.querySelector('#'+id)?.setAttribute('d','')}
+function playPause(){if(PL&&PL.playing){cancelAnimationFrame(PL.raf);PL.playing=false;PL.last=0;playUI();playApply()}}
+function playStop(){$('routebar').style.setProperty('--progress','0%');if(!PL)return;cancelAnimationFrame(PL.raf);PL=null;const svg=$('map');svg.classList.remove('playing');svg.querySelector('#trav')?.remove();for(const id of ['run-u','run-r'])svg.querySelector('#'+id)?.setAttribute('d','')}
 
 
 // ───────── 패널 ─────────
@@ -436,6 +475,9 @@ function renderTop(){
 }
 function renderRouteBar(){
  const el=$('routebar'),r=S.route;el.hidden=!r;if(el.hidden)return;
+ if(pair.length){
+ el.innerHTML=(pair.length===2?'<button class="pri" data-act="play"></button>':'')+
+ '<b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc('A '+nameOf(pair[0])+' → '+(pair[1]?'B '+nameOf(pair[1]):T('도착지 선택','目的地を選択')))+'</b><button data-act="resetpair">'+T('초기화','リセット')+'</button>';return}
  const title=S.park+' · '+(S.mode===1?T('1순위','優先1'):T('1+2순위','優先1+2'));
  el.innerHTML=`<button class="pri play-btn" data-act="play"></button><button class="play-btn" data-act="playreset" hidden>↺ ${T('처음부터','最初から')}</button><b class="rt-title">${esc(title)}</b>`+r.runs.map((run,i)=>`<button data-act="zone:${run.z}" aria-pressed="${S.view===run.z}">${i+1} ${esc(zn(run.z))}${i===0&&r.runs.length>1&&r.at.slice(1).every(k=>k>=run.ids.length)?T(` (${r.stops[0]} 출발)`,` (${r.stops[0]}発)`):''}</button>`+(run.out?`<span class="br">${esc(bname(run.out))} →</span>`:'')).join('');
 }
@@ -470,8 +512,8 @@ function renderCourse(){
  let h=`<div class="controls">
   <div class="seg"><span>${T('주차','駐車')}</span>${tog('park','P4',T('P4 · 힐사이드','P4・ヒルサイド'))}${tog('park','P2',T('P2 · 웨스트','P2・ウエスト'))}</div>
   <div class="seg"><span>${T('보기','表示')}</span>${tog('mode',1,T('1순위만','優先1のみ'))}${tog('mode',2,T('1+2순위','優先1+2'))}</div></div>
- <button class="pri big" data-act="play"></button>
- <p class="muted howto">${T('▶ 시작을 누르면 P부터 선이 차례로 이어져요. ⏸ 멈춤을 누르면 다음 번호에 닿을 때 멈추고, ▶ 계속으로 이어서 가요.','▶スタートでPから線が順に伸びます。⏸一時停止を押すと次の番号で止まり、▶続けるで再開します。')}</p>
+ ${pair.length?'<button class="pri big" data-act="courseplay">'+T('전체 코스 시작','全コース開始')+'</button>':'<button class="pri big" data-act="play"></button>'}
+ <p class="muted howto">${T('매장 두 곳을 누르면 A에서 B까지 길이 그려져요. 재생을 누르면 주차장부터 번호순으로 길이 그려져요. 일시정지 후 계속을 누르면 멈춘 지점부터 이어져요.','店舗を2つ選ぶと経路が表示されます。再生で駐車場から番号順に進みます。一時停止した位置から再開できます。')}</p>
  <p class="walk">${T(`걷는 거리 약 ${km}km · 걷기만 약 ${mins}분 (매장 안 시간 제외)`,`歩く距離 約${km}km・歩きだけで約${mins}分（店内の時間は除く）`)}</p>
  <p class="muted">${S.park==='P4'?T('P4는 점심·온천과 같은 힐사이드라 15:00에 바로 출발할 수 있어요. 추천.','P4は昼食・温泉と同じヒルサイドなので15:00にすぐ出発できます。おすすめ。'):T('P2는 웨스트 끝이라 온천 뒤 희망의 다리를 건너 차까지 걸어야 해요.','P2はウエスト端なので、温泉の後に希望の大橋を渡って車まで歩きます。')}${S.mode===2?' '+T('2순위까지 다 돌면 빠듯해요. 밀리면 점선 번호(2순위)부터 빼세요.','優先2まで回ると時間が厳しめ。押したら点線番号（優先2）から省いてください。'):''}</p>
  <ol class="course">`;
@@ -514,12 +556,14 @@ function goView(z){S.view=z;S.vb=viewVB(z);render()}
 function select(id,focus){S.sel=id;const sh=SHOP.get(id);if(focus&&sh){const w=Math.min(S.vb[2],200),h=w*S.vb[3]/S.vb[2];S.vb=[sh.x-w/2,sh.y-h/2,w,h];clampVB();S.view=sh.z}render()}
 function act(k,v){
  if(k==='park'||k==='mode')playStop();
- else if(!['zin','zout','fit','play','playreset'].includes(k))playPause();
+ else if(!['zin','zout','fit','play','playreset','lang','zone','qclear'].includes(k))playPause();
  switch(k){
   case 'play':playStart();break;
   case 'playreset':playStop();playStart();break;
   case 'zone':goView(+v);break;
-  case 'shop':clearSearch();select(v,true);break;
+  case 'resetpair':S.sel='';S.view=-1;S.vb=viewVB(-1);setCourse();break;
+  case 'courseplay':S.sel='';setCourse();playStart();break;
+  case 'shop':clearSearch();choose(v,true);break;
   case 'unsel':S.sel='';render();break;
   case 'park':S.park=v;setCourse();break;
   case 'mode':S.mode=+v;setCourse();break;
@@ -527,7 +571,7 @@ function act(k,v){
   case 'qclear':clearSearch();$('q').focus();break;
   case 'zin':zoomAt(1/1.4);break;
   case 'zout':zoomAt(1.4);break;
-  case 'fit':S.vb=viewVB(S.view);applyVB();break;
+  case 'fit':if(pair.length===2)fitPair();else S.vb=viewVB(S.view);applyVB();break;
  }
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,i=a.indexOf(':');act(i<0?a:a.slice(0,i),i<0?'':a.slice(i+1))});
@@ -536,16 +580,16 @@ $('qform').addEventListener('submit',e=>{e.preventDefault();$('results').querySe
 $('find').addEventListener('toggle',()=>{if($('find').open)renderZoneList()});
 
 // 지도 조작: 탭은 가장 가까운 매장 선택, 드래그·핀치·휠은 viewBox만 바꾼다
-const svg=$('map'),P=new Map();let gesture=null;
+const svg=$('map'),P=new Map();let gesture=null,resumeTrip=null;
 function tapAt(cx,cy){const m=svg.getScreenCTM();if(!m)return;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());let best=null,bd=(24/m.a)**2;
  for(const [id,sh] of SHOP){const d=(sh.x-p.x)**2+(sh.y-p.y)**2;if(d<bd){bd=d;best=id}}
- if(best){playPause();select(best,false)}}
-svg.addEventListener('pointerdown',e=>{if(e.button>0)return;P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1)gesture={x:e.clientX,y:e.clientY,moved:false};else if(gesture)gesture.moved=true});
+ if(best){choose(best,false)}}
+svg.addEventListener('pointerdown',e=>{if(e.button>0)return;if(!P.size&&PL?.playing){resumeTrip=PL;playPause()}svg.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1)gesture={x:e.clientX,y:e.clientY,moved:false};else if(gesture)gesture.moved=true});
 window.addEventListener('pointermove',e=>{const old=P.get(e.pointerId);if(!old)return;
  if(P.size===1){if(!gesture.moved&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<7)return;if(!gesture.moved)playPause();gesture.moved=true;panBy(e.clientX-old[0],e.clientY-old[1])}
  else if(P.size===2){playPause();const other=[...P.values()].find(p=>p!==old),d0=Math.hypot(old[0]-other[0],old[1]-other[1]),d1=Math.hypot(e.clientX-other[0],e.clientY-other[1]);if(d0>0&&d1>0)zoomAt(d0/d1,(e.clientX+other[0])/2,(e.clientY+other[1])/2)}
  P.set(e.pointerId,[e.clientX,e.clientY])});
-function up(e){if(!P.has(e.pointerId))return;P.delete(e.pointerId);if(!P.size&&gesture){const g=gesture;gesture=null;if(!g.moved&&e.type==='pointerup')tapAt(e.clientX,e.clientY)}}
+function up(e){if(!P.has(e.pointerId))return;P.delete(e.pointerId);if(!P.size&&gesture){const g=gesture;gesture=null;if(!g.moved&&e.type==='pointerup')tapAt(e.clientX,e.clientY);if(resumeTrip&&PL===resumeTrip){PL.playing=true;PL.last=0;playUI();PL.raf=requestAnimationFrame(playLoop)}resumeTrip=null}}
 window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
 svg.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
 new ResizeObserver(scheduleLabels).observe(svg);
